@@ -1,0 +1,345 @@
+datasource db {
+  provider = "sqlite"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated"
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String
+  passwordHash  String
+  tokenVersion  Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  refreshTokens RefreshToken[]
+  playEvents    PlayEvent[]
+  libraryItems  LibraryItem[]
+}
+
+model LibraryItem {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetType String
+  targetId   String
+  liked      Boolean  @default(false)
+  saved      Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, targetType, targetId])
+  @@index([userId, targetType, liked])
+  @@index([userId, targetType, saved])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId  String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([familyId])
+  @@index([userId, revokedAt])
+}
+
+model Artist {
+  id           String         @id
+  name         String
+  songs        SongArtist[]
+  albums       AlbumArtist[]
+  playlists    PlaylistArtist[]
+  chartEntries ChartArtist[]
+}
+
+model Song {
+  id             String          @id
+  title          String
+  audioUrl       String
+  thumb          String
+  duration       Int
+  popularity     Int             @default(0)
+  artists        SongArtist[]
+  albumTracks    AlbumTrack[]
+  playlistTracks PlaylistTrack[]
+  lineSongs      LineSong[]
+  lyrics         SongLyric[]
+}
+
+model SongLyric {
+  songId   String
+  position Int
+  atSec    Float
+  text     String
+  song     Song   @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@id([songId, position])
+}
+
+model Album {
+  id          String        @id
+  title       String
+  albumType   String
+  thumb       String
+  releaseDate DateTime
+  popularity  Int           @default(0)
+  explore     Boolean       @default(false)
+  newRelease  Boolean       @default(false)
+  artists     AlbumArtist[]
+  tracks      AlbumTrack[]
+  lineAlbums  LineAlbum[]
+  homePicks   HomeAlbum[]
+}
+
+model Playlist {
+  id          String                 @id
+  title       String
+  description String                 @default("")
+  thumb       String
+  popularity  Int                    @default(0)
+  country     String?
+  artists     PlaylistArtist[]
+  tracks      PlaylistTrack[]
+  moodItems   MoodSectionItem[]
+  subItems    SubcategoryPlaylist[]
+  lineItems   LinePlaylist[]
+  todaysHits  TodaysHit[]
+}
+
+model Video {
+  id           String       @id
+  title        String
+  thumb        String
+  duration     Int
+  views        Int          @default(0)
+  youtubeId    String
+  channelTitle String
+  explore      Boolean      @default(false)
+  lineVideos   LineVideo[]
+  chartEntries ChartVideo[]
+}
+
+model SongArtist {
+  songId   String
+  artistId String
+  position Int
+  song     Song   @relation(fields: [songId], references: [id], onDelete: Cascade)
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([songId, artistId])
+}
+
+model AlbumArtist {
+  albumId  String
+  artistId String
+  position Int
+  album    Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, artistId])
+}
+
+model PlaylistArtist {
+  playlistId String
+  artistId   String
+  position   Int
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  artist     Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([playlistId, artistId])
+}
+
+model AlbumTrack {
+  albumId  String
+  songId   String
+  position Int
+  album    Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  song     Song  @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, songId])
+}
+
+model PlaylistTrack {
+  playlistId String
+  songId     String
+  position   Int
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  song       Song     @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@id([playlistId, songId])
+}
+
+model Mood {
+  slug         String        @id
+  name         String
+  heroTitle    String
+  heroSubtitle String
+  sortOrder    Int
+  sections     MoodSection[]
+}
+
+model MoodSection {
+  id        String            @id @default(cuid())
+  moodSlug  String
+  mood      Mood              @relation(fields: [moodSlug], references: [slug], onDelete: Cascade)
+  title     String
+  sortOrder Int
+  items     MoodSectionItem[]
+}
+
+model MoodSectionItem {
+  sectionId  String
+  playlistId String
+  position   Int
+  section    MoodSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  playlist   Playlist    @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  @@id([sectionId, playlistId])
+}
+
+model Category {
+  slug          String        @id
+  name          String
+  color         String
+  type          String
+  sortOrder     Int
+  subcategories Subcategory[]
+}
+
+model Subcategory {
+  id         String                 @id @default(cuid())
+  categoryId String
+  category   Category               @relation(fields: [categoryId], references: [slug], onDelete: Cascade)
+  name       String
+  sortOrder  Int
+  playlists  SubcategoryPlaylist[]
+}
+
+model SubcategoryPlaylist {
+  subcategoryId String
+  playlistId    String
+  position      Int
+  subcategory   Subcategory @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
+  playlist      Playlist    @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  @@id([subcategoryId, playlistId])
+}
+
+model Line {
+  slug      String         @id
+  name      String
+  color     String
+  sortOrder Int
+  songs     LineSong[]
+  playlists LinePlaylist[]
+  videos    LineVideo[]
+  albums    LineAlbum[]
+}
+
+model LineSong {
+  lineSlug String
+  songId   String
+  position Int
+  line     Line @relation(fields: [lineSlug], references: [slug], onDelete: Cascade)
+  song     Song @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@id([lineSlug, songId])
+}
+
+model LinePlaylist {
+  lineSlug   String
+  playlistId String
+  position   Int
+  line       Line     @relation(fields: [lineSlug], references: [slug], onDelete: Cascade)
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  @@id([lineSlug, playlistId])
+}
+
+model LineVideo {
+  lineSlug String
+  videoId  String
+  position Int
+  line     Line  @relation(fields: [lineSlug], references: [slug], onDelete: Cascade)
+  video    Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([lineSlug, videoId])
+}
+
+model LineAlbum {
+  lineSlug String
+  albumId  String
+  position Int
+  line     Line  @relation(fields: [lineSlug], references: [slug], onDelete: Cascade)
+  album    Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+
+  @@id([lineSlug, albumId])
+}
+
+model QuickPick {
+  id       String  @id @default(cuid())
+  type     String
+  refId    String
+  moodSlug String?
+  position Int
+}
+
+model HomeAlbum {
+  albumId  String @id
+  position Int
+  album    Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+}
+
+model TodaysHit {
+  playlistId String   @id
+  position   Int
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+}
+
+model ChartCountry {
+  code     String        @id
+  name     String
+  position Int
+  videos   ChartVideo[]
+  artists  ChartArtist[]
+}
+
+model ChartVideo {
+  countryCode String
+  videoId     String
+  rank        Int
+  country     ChartCountry @relation(fields: [countryCode], references: [code], onDelete: Cascade)
+  video       Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([countryCode, videoId])
+}
+
+model ChartArtist {
+  countryCode String
+  artistId    String
+  rank        Int
+  trend       String
+  totalViews  Int
+  country     ChartCountry @relation(fields: [countryCode], references: [code], onDelete: Cascade)
+  artist      Artist       @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([countryCode, artistId])
+}
+
+model PlayEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  refId     String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
