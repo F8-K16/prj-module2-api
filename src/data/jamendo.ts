@@ -26,7 +26,26 @@ function tracksFrom(body: unknown): JamendoTrack[] {
   return Array.isArray(results) ? (results as JamendoTrack[]) : [];
 }
 
-type ShelfQuery = { tag: string; offset: number; limit: number; required: boolean };
+type ShelfQuery = { tag: string; offset: number; limit: number; required: boolean; search?: string };
+
+const vietnameseSearches = [
+  "tình",
+  "người",
+  "không",
+  "Hoàng",
+  "Nguyễn",
+  "buồn",
+  "anh yêu",
+  "em ơi",
+  "cuộc sống",
+  "ngày mai",
+  "nỗi nhớ",
+  "quê hương",
+  "lòng",
+  "phố",
+  "mưa",
+  "đời",
+];
 
 const genreTags = [
   "rap",
@@ -54,17 +73,19 @@ const genreTags = [
 ];
 
 function queriesFor(lang: "en" | "vi"): ShelfQuery[] {
+  if (lang === "vi") {
+    return vietnameseSearches.map((search, index) => ({
+      tag: "",
+      offset: 0,
+      limit: 50,
+      required: index === 0,
+      search,
+    }));
+  }
   const tagged = genreTags.flatMap((tag) => [
     { tag, offset: 0, limit: 200, required: false },
     { tag, offset: 200, limit: 200, required: false },
   ]);
-  if (lang === "vi") {
-    return [
-      ...tagged,
-      { tag: "", offset: 0, limit: 200, required: true },
-      { tag: "", offset: 200, limit: 200, required: false },
-    ];
-  }
   return [...tagged, { tag: "", offset: 0, limit: 200, required: true }];
 }
 
@@ -73,7 +94,8 @@ async function fetchPage(clientId: string, lang: "en" | "vi", query: ShelfQuery)
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("format", "json");
   url.searchParams.set("vocalinstrumental", "vocal");
-  url.searchParams.set("lang", lang);
+  if (query.search) url.searchParams.set("search", query.search);
+  else url.searchParams.set("lang", lang);
   url.searchParams.set("include", "lyrics+musicinfo+licenses");
   url.searchParams.set("audioformat", "mp32");
   url.searchParams.set("imagesize", "300");
@@ -228,6 +250,12 @@ async function prependHomeAlbums(albumIds: string[]) {
   });
 }
 
+async function existingIds(ids: string[]): Promise<string[]> {
+  const rows = await prisma.song.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  const have = new Set(rows.map((row) => row.id));
+  return ids.filter((id) => have.has(id));
+}
+
 function idsFor(catalog: MappedJamendo, shelf: JamendoShelf): string[] {
   return catalog.songs.filter((song) => song.shelf === shelf && song.languageShelf).map((song) => song.id);
 }
@@ -331,8 +359,23 @@ export async function syncJamendo(): Promise<SyncResult> {
 
   const viSongs = catalog.songs.filter((song) => song.shelf === "nhac-viet" && song.languageShelf);
   const enSongs = catalog.songs.filter((song) => song.shelf === "au-my" && song.languageShelf);
+  const curatedVietnamese = await existingIds([
+    "s48",
+    "s49",
+    "s50",
+    "s51",
+    "s52",
+    "s53",
+    "s54",
+    "s55",
+    "s56",
+  ]);
   await replaceLine("au-my", idsFor(catalog, "au-my"), albumIdsFor(catalog, "au-my"));
-  await replaceLine("nhac-viet", idsFor(catalog, "nhac-viet"), albumIdsFor(catalog, "nhac-viet"));
+  await replaceLine(
+    "nhac-viet",
+    [...curatedVietnamese, ...idsFor(catalog, "nhac-viet")],
+    albumIdsFor(catalog, "nhac-viet"),
+  );
   await replacePlaylist("us-uk", enSongs);
   await replacePlaylist("nhac-viet", viSongs);
   await replaceGenreLines(catalog);

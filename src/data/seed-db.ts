@@ -222,6 +222,7 @@ async function fillGenreShelves(tx: Prisma.TransactionClient) {
   }
 }
 
+const nhacVietLineCap = videos.length + 40;
 const unembeddableYoutube = new Set(["8BAdhoeabUM"]);
 const officialVideo = /official|\bmv\b|music video/i;
 
@@ -607,7 +608,7 @@ export async function seedDatabase() {
     );
 
     const vietnameseVideos = [...videos.map((video) => video.id), ...pickLineVideos(36)];
-    await replaceLineVideos(tx, "nhac-viet", vietnameseVideos.slice(0, 80));
+    await replaceLineVideos(tx, "nhac-viet", vietnameseVideos.slice(0, nhacVietLineCap));
     await replaceLineVideos(tx, "au-my", westernVideos.map((video) => video.id));
     await replaceLineVideos(tx, "k-pop", kpopVideos.map((video) => video.id));
     for (const slug of Object.keys(videosByGenre)) {
@@ -733,7 +734,7 @@ async function rebuildNhacVietLine() {
   const rest = current
     .map((row) => row.videoId)
     .filter((id) => !curatedSet.has(id) && !id.startsWith("us") && !id.startsWith("kp"));
-  const ordered = [...curated, ...rest].slice(0, 80);
+  const ordered = [...curated, ...rest].slice(0, nhacVietLineCap);
   await prisma.lineVideo.deleteMany({ where: { lineSlug: "nhac-viet" } });
   await prisma.lineVideo.createMany({
     data: ordered.map((videoId, position) => ({ lineSlug: "nhac-viet", videoId, position })),

@@ -1,6 +1,7 @@
 import { createApp } from "./app";
 import { env } from "./env";
 import { prisma } from "./lib/prisma";
+import { syncAudius } from "./data/audius";
 import { syncJamendo } from "./data/jamendo";
 import { ensureCatalogHygiene, ensureCuratedVideos, ensureGenreCatalog, seedDatabase } from "./data/seed-db";
 
@@ -20,6 +21,10 @@ async function main() {
     await ensureGenreCatalog();
     await ensureCatalogHygiene();
   }
+  const app = createApp();
+  app.listen(env.port, () => {
+    process.stdout.write(`prj-module2-api listening on http://localhost:${env.port}\n`);
+  });
   try {
     const jamendo = await syncJamendo();
     const note = jamendo.skipped
@@ -30,10 +35,13 @@ async function main() {
     const message = error instanceof Error ? error.message : "Jamendo sync failed";
     process.stderr.write(`${message}\n`);
   }
-  const app = createApp();
-  app.listen(env.port, () => {
-    process.stdout.write(`prj-module2-api listening on http://localhost:${env.port}\n`);
-  });
+  try {
+    const audius = await syncAudius();
+    process.stdout.write(`Audius: imported ${audius.imported} artist-uploaded tracks\n`);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Audius sync failed";
+    process.stderr.write(`${message}\n`);
+  }
 }
 
 main().catch((error: unknown) => {

@@ -30,16 +30,20 @@ describe("jamendo vocal mapping", () => {
         track({ id: "103", musicinfo: { vocalinstrumental: "instrumental", lang: "en" }, lyrics: "Hummed" }),
         track({ id: "104", audio: "http://insecure.example/a.mp3" }),
       ],
-      [track({ id: "200", name: "Mưa", artist_id: "8", artist_name: "Sông", album_id: "70", album_name: "Mưa", lyrics: "Dòng một\nDòng hai", musicinfo: { vocalinstrumental: "vocal", lang: "vi" } })],
+      [
+        track({ id: "200", name: "Mưa", artist_id: "8", artist_name: "Sông", album_id: "70", album_name: "Mưa", lyrics: "Dòng một\nDòng hai", musicinfo: { vocalinstrumental: "vocal", lang: "vi" } }),
+        track({ id: "201", name: "Mưa nhẹ", artist_id: "18", artist_name: "Lan", album_id: "71", album_name: "Mưa nhẹ", lyrics: "", musicinfo: { vocalinstrumental: "vocal", lang: "" } }),
+        track({ id: "202", name: "Window", artist_id: "19", artist_name: "Other", album_id: "72", album_name: "Window", lyrics: "", musicinfo: { vocalinstrumental: "vocal", lang: "en" } }),
+      ],
     );
-    expect(mapped.songs.map((song) => song.id)).toEqual(["jm-100", "jm-200"]);
+    expect(mapped.songs.map((song) => song.id)).toEqual(["jm-100", "jm-200", "jm-201"]);
     expect(mapped.songs[0]?.shelf).toBe("au-my");
     expect(mapped.songs[1]?.shelf).toBe("nhac-viet");
     expect(mapped.songs[0]?.genres).toEqual([]);
     expect(mapped.songs[0]?.languageShelf).toBe(true);
     expect(mapped.songs[0]?.lyrics.map((line) => line.text)).toEqual(["First line", "Second line"]);
-    expect(mapped.artists.map((artist) => artist.name).sort()).toEqual(["North Lane", "Sông"]);
-    expect(mapped.albums).toHaveLength(2);
+    expect(mapped.artists.map((artist) => artist.name).sort()).toEqual(["Lan", "North Lane", "Sông"]);
+    expect(mapped.albums).toHaveLength(3);
     expect(mapped.albums.every((album) => album.albumType === "Single")).toBe(true);
   });
 

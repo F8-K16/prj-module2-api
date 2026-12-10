@@ -57,9 +57,12 @@ export type MappedJamendo = {
   songs: MappedSong[];
 };
 
-const PER_SHELF = 80;
+const PER_SHELF = 120;
 const PER_ARTIST = 5;
-const PER_GENRE = 48;
+const PER_GENRE = 72;
+
+const vietnameseScript =
+  /[ăơưđảạẫậắặẹệỉịỏọộợủụựỳỵếềểễốồổỗớờởỡứừửữ]/i;
 
 function text(value: unknown): string {
   const raw = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -129,10 +132,15 @@ function usable(track: JamendoTrack, lang: "en" | "vi"): MappedSong | null {
   if (!license.includes("creativecommons.org")) return null;
   if (!Number.isFinite(duration) || duration < 75 || duration > 480) return null;
   if (vocal && vocal !== "vocal") return null;
-  if (infoLang && infoLang !== lang) return null;
+  const vietnamese = vietnameseScript.test(`${title} ${artistName}`) || infoLang === "vi";
+  if (lang === "vi") {
+    if (!vietnamese) return null;
+  } else if (infoLang && infoLang !== lang) {
+    return null;
+  }
   if (unsuitableTitle(title) || /wife from vietnam/i.test(title)) return null;
   const lyrics = lyricCues(lyricsBody(track.lyrics), duration);
-  if (lyrics.length === 0) return null;
+  if (lyrics.length === 0 && lang !== "vi") return null;
   const albumRaw = text(track.album_id);
   const albumId = albumRaw && albumRaw !== "0" ? `jmal-${albumRaw}` : `jmal-single-${id}`;
   const position = typeof track.position === "number" ? track.position : Number(track.position);

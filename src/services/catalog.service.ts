@@ -233,10 +233,13 @@ export async function listPlaylistsByCountry(country: string) {
   return rows.map((row) => playlistCard(row));
 }
 
+const EXPLORE_ALBUM_LIMIT = 48;
+
 export async function listExploreAlbums() {
   const rows = await prisma.album.findMany({
     where: { explore: true },
-    orderBy: { releaseDate: "desc" },
+    orderBy: [{ releaseDate: "desc" }, { popularity: "desc" }],
+    take: EXPLORE_ALBUM_LIMIT,
     include: { artists: { include: { artist: true }, orderBy: { position: "asc" } } },
   });
   return { items: rows.map((row) => albumCard(row)) };
