@@ -25,9 +25,11 @@ import {
   playlistsByCountry,
   quickPicks,
   songDetails,
+  songRelated,
   songsForYou,
   todaysHits,
   videoDetails,
+  videoRelated,
 } from "../controllers/catalog.controller";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 
@@ -59,5 +61,7 @@ catalogRoutes.get("/lines/:slug/playlists", linePlaylistList);
 catalogRoutes.get("/lines/:slug/videos", lineVideoList);
 catalogRoutes.get("/lines/:slug/albums", lineAlbumList);
 catalogRoutes.get("/albums/details/:slug", optionalAuth, albumDetails);
+catalogRoutes.get("/songs/details/:id/related", songRelated);
 catalogRoutes.get("/songs/details/:id", optionalAuth, songDetails);
+catalogRoutes.get("/videos/details/:id/related", videoRelated);
 catalogRoutes.get("/videos/details/:id", optionalAuth, videoDetails);

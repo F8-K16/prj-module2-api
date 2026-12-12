@@ -10,6 +10,8 @@ import {
   getPlaylist,
   getSong,
   getVideo,
+  listRelatedSongs,
+  listRelatedVideos,
   lineAlbums,
   linePlaylists,
   lineSongs,
@@ -145,8 +147,28 @@ export const songDetails = asyncRoute(async (req, res) => {
   res.json({ ...song, ...flags });
 });
 
+export const songRelated = asyncRoute(async (req, res) => {
+  res.json(
+    await listRelatedSongs(
+      readQueryString(req.params.id),
+      readQueryString(req.query.cursor),
+      readLimit(req.query.limit, 24, 40),
+    ),
+  );
+});
+
 export const videoDetails = asyncRoute(async (req, res) => {
   const video = await getVideo(readQueryString(req.params.id));
   const flags = await libraryFlags(optionalUserId(res), "video", video.id);
   res.json({ ...video, ...flags });
+});
+
+export const videoRelated = asyncRoute(async (req, res) => {
+  res.json(
+    await listRelatedVideos(
+      readQueryString(req.params.id),
+      readQueryString(req.query.cursor),
+      readLimit(req.query.limit, 24, 40),
+    ),
+  );
 });

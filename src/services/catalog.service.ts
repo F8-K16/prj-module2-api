@@ -1,6 +1,7 @@
 import { moodsForVideo } from "../data/video-moods";
 import { isRejectedVideo, isVietnameseMusicVideo } from "../data/vietnamese-video";
 import { HttpError } from "../lib/http";
+import type { Prisma } from "../../generated/client";
 import { prisma } from "../lib/prisma";
 import {
   albumCard,
@@ -688,13 +689,144 @@ export async function getAlbum(slug: string, limit: number) {
   };
 }
 
+const RELATED_PAGE = 16;
+const RELATED_LIMIT = 40;
+const songStages = ["artist", "line", "rest"] as const;
+type SongStage = (typeof songStages)[number];
+
+const songRank = [{ popularity: "desc" as const }, { id: "asc" as const }];
+
+function pageSize(limit: number) {
+  return Math.min(Math.max(limit, 1), RELATED_LIMIT);
+}
+
+function parseStageCursor<T extends string>(cursor: string, stages: readonly T[]) {
+  const known = (value: string | undefined) => {
+    if (!value) return null;
+    for (const stage of stages) {
+      if (stage === value) return stage;
+    }
+    return null;
+  };
+  if (!cursor) {
+    const stage = known(stages[0]);
+    if (!stage) throw new HttpError(400, "Invalid cursor");
+    return { stage, skip: 0 };
+  }
+  const match = /^([a-z]+):(\d+)$/.exec(cursor);
+  const stage = known(match?.[1]);
+  const skip = Number(match?.[2]);
+  if (!stage || !Number.isSafeInteger(skip) || skip > 100_000) {
+    throw new HttpError(400, "Invalid cursor");
+  }
+  return { stage, skip };
+}
+
+type SongContext = { id: string; artistIds: string[]; lineSlugs: string[] };
+
+async function loadSongContext(id: string): Promise<SongContext> {
+  const song = requireFound(
+    await prisma.song.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        artists: { select: { artistId: true } },
+        lineSongs: { select: { lineSlug: true } },
+      },
+    }),
+    "Song not found",
+  );
+  return {
+    id: song.id,
+    artistIds: song.artists.map((link) => link.artistId),
+    lineSlugs: [...new Set(song.lineSongs.map((link) => link.lineSlug))],
+  };
+}
+
+function nextSongStage(stage: SongStage): SongStage | null {
+  if (stage === "artist") return "line";
+  if (stage === "line") return "rest";
+  return null;
+}
+
+async function songStageRows(ctx: SongContext, stage: SongStage, skip: number, take: number) {
+  if (take <= 0) return [];
+  if (stage === "artist") {
+    if (ctx.artistIds.length === 0) return [];
+    return prisma.song.findMany({
+      where: {
+        id: { not: ctx.id },
+        artists: { some: { artistId: { in: ctx.artistIds } } },
+      },
+      orderBy: songRank,
+      skip,
+      take,
+      include: songInclude,
+    });
+  }
+  if (stage === "line") {
+    if (ctx.lineSlugs.length === 0) return [];
+    return prisma.song.findMany({
+      where: {
+        id: { not: ctx.id },
+        lineSongs: { some: { lineSlug: { in: ctx.lineSlugs } } },
+        ...(ctx.artistIds.length > 0
+          ? { artists: { none: { artistId: { in: ctx.artistIds } } } }
+          : {}),
+      },
+      orderBy: songRank,
+      skip,
+      take,
+      include: songInclude,
+    });
+  }
+  return prisma.song.findMany({
+    where: {
+      id: { not: ctx.id },
+      ...(ctx.artistIds.length > 0
+        ? { artists: { none: { artistId: { in: ctx.artistIds } } } }
+        : {}),
+      ...(ctx.lineSlugs.length > 0
+        ? { lineSongs: { none: { lineSlug: { in: ctx.lineSlugs } } } }
+        : {}),
+    },
+    orderBy: songRank,
+    skip,
+    take,
+    include: songInclude,
+  });
+}
+
+export async function listRelatedSongs(id: string, cursor: string, limit: number) {
+  const ctx = await loadSongContext(id);
+  const size = pageSize(limit);
+  const parsed = parseStageCursor(cursor, songStages);
+  let skip = parsed.skip;
+  const rows: SongRecord[] = [];
+  let current: SongStage = parsed.stage;
+  while (rows.length < size) {
+    const need = size - rows.length;
+    const batch = await songStageRows(ctx, current, skip, need);
+    rows.push(...batch);
+    if (batch.length < need) {
+      const next = nextSongStage(current);
+      if (!next) return { items: rows.map(track), next: null };
+      current = next;
+      skip = 0;
+      continue;
+    }
+    skip += batch.length;
+    return { items: rows.map(track), next: `${current}:${skip}` };
+  }
+  return { items: rows.map(track), next: `${current}:${skip}` };
+}
+
 export async function getSong(id: string) {
   const song = requireFound(
     await prisma.song.findUnique({ where: { id }, include: songInclude }),
     "Song not found",
   );
-  const artistIds = song.artists.map((link) => link.artistId);
-  const [albumLink, playlistLinks, sameArtist] = await Promise.all([
+  const [albumLink, playlistLinks, relatedPage] = await Promise.all([
     prisma.albumTrack.findFirst({
       where: { songId: id },
       include: { album: { include: albumInclude } },
@@ -703,28 +835,8 @@ export async function getSong(id: string) {
       where: { songId: id },
       include: { playlist: { include: playlistInclude } },
     }),
-    artistIds.length > 0
-      ? prisma.song.findMany({
-          where: {
-            id: { not: id },
-            artists: { some: { artistId: { in: artistIds } } },
-          },
-          include: songInclude,
-          take: 20,
-          orderBy: { popularity: "desc" },
-        })
-      : Promise.resolve([]),
+    listRelatedSongs(id, "", RELATED_PAGE),
   ]);
-  const relatedFill =
-    sameArtist.length >= 12
-      ? []
-      : await prisma.song.findMany({
-          where: { id: { notIn: [id, ...sameArtist.map((item) => item.id)] } },
-          include: songInclude,
-          take: 20 - sameArtist.length,
-          orderBy: { popularity: "desc" },
-        });
-  const related = [...sameArtist, ...relatedFill];
 
   return {
     ...songCard(song),
@@ -737,7 +849,8 @@ export async function getSong(id: string) {
     playlists: playlistLinks.map((link) => ({
       tracks: orderedSongs(link.playlist.tracks).map(track),
     })),
-    related: related.map(track),
+    related: relatedPage.items,
+    relatedNext: relatedPage.next,
   };
 }
 
@@ -757,34 +870,87 @@ function relatedIdFilter(group: VideoGroup, idClause: { not?: string; notIn?: st
   };
 }
 
-export async function getVideo(id: string) {
+const videoStages = ["channel", "group"] as const;
+type VideoStage = (typeof videoStages)[number];
+const VIDEO_SCAN = 48;
+
+function videoStageWhere(group: VideoGroup, id: string, channel: string, stage: VideoStage) {
+  const base = relatedIdFilter(group, { not: id });
+  if (stage === "channel") return { AND: [base, { channelTitle: channel }] };
+  if (!channel) return base;
+  return { AND: [base, { NOT: { channelTitle: channel } }] };
+}
+
+async function scanRelatedVideos(
+  where: Prisma.VideoWhereInput,
+  skip: number,
+  limit: number,
+  group: VideoGroup,
+) {
+  const items: VideoRecord[] = [];
+  let scanned = 0;
+  while (items.length < limit) {
+    const batch = await prisma.video.findMany({
+      where,
+      orderBy: [{ views: "desc" }, { id: "asc" }],
+      skip: skip + scanned,
+      take: VIDEO_SCAN,
+    });
+    if (batch.length === 0) return { items, nextSkip: skip + scanned, exhausted: true };
+    for (const video of batch) {
+      scanned += 1;
+      if (!suggestableVideo(video, group)) continue;
+      items.push(video);
+      if (items.length >= limit) return { items, nextSkip: skip + scanned, exhausted: false };
+    }
+    if (batch.length < VIDEO_SCAN) return { items, nextSkip: skip + scanned, exhausted: true };
+  }
+  return { items, nextSkip: skip + scanned, exhausted: false };
+}
+
+export async function listRelatedVideos(id: string, cursor: string, limit: number) {
   const video = requireFound(
     await prisma.video.findUnique({ where: { id } }),
     "Video not found",
   );
   const group = videoGroup(video.id);
-  const sameChannelPool = video.channelTitle
-    ? await prisma.video.findMany({
-        where: { ...relatedIdFilter(group, { not: id }), channelTitle: video.channelTitle },
-        orderBy: { views: "desc" },
-        take: 40,
-      })
-    : [];
-  const sameChannel = sameChannelPool
-    .filter((item) => suggestableVideo(item, group))
-    .slice(0, 12);
-  const excluded = [id, ...sameChannel.map((item) => item.id)];
-  const morePool = await prisma.video.findMany({
-    where: relatedIdFilter(group, { notIn: excluded }),
-    orderBy: { views: "desc" },
-    take: 40,
-  });
-  const moreVideos = morePool
-    .filter((item) => suggestableVideo(item, group))
-    .slice(0, Math.max(20 - sameChannel.length, 0));
+  const size = pageSize(limit);
+  const parsed = parseStageCursor(cursor, videoStages);
+  let skip = parsed.skip;
+  let current: VideoStage = parsed.stage;
+  if (current === "channel" && !video.channelTitle) {
+    current = "group";
+    skip = 0;
+  }
+  const items: VideoRecord[] = [];
+  while (items.length < size) {
+    const page = await scanRelatedVideos(
+      videoStageWhere(group, video.id, video.channelTitle, current),
+      skip,
+      size - items.length,
+      group,
+    );
+    items.push(...page.items);
+    if (!page.exhausted) {
+      return { items: items.map(videoCard), next: `${current}:${page.nextSkip}` };
+    }
+    if (current === "group") return { items: items.map(videoCard), next: null };
+    current = "group";
+    skip = 0;
+  }
+  return { items: items.map(videoCard), next: `${current}:${skip}` };
+}
+
+export async function getVideo(id: string) {
+  const video = requireFound(
+    await prisma.video.findUnique({ where: { id } }),
+    "Video not found",
+  );
+  const relatedPage = await listRelatedVideos(id, "", RELATED_PAGE);
   return {
     ...videoCard(video),
-    related: [...sameChannel, ...moreVideos].map(videoCard),
+    related: relatedPage.items,
+    relatedNext: relatedPage.next,
   };
 }
 

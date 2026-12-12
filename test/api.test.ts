@@ -81,6 +81,17 @@ describe("catalog", () => {
     expect(
       sameArtist.body.related.some((item: { artists: string[] }) => item.artists.includes("ProleteR")),
     ).toBe(true);
+    expect(sameArtist.body.related.length).toBe(16);
+    expect(sameArtist.body.relatedNext).toEqual(expect.any(String));
+    const moreSongs = await request(app).get(
+      `/songs/details/s5/related?cursor=${encodeURIComponent(sameArtist.body.relatedNext)}&limit=10`,
+    );
+    expect(moreSongs.status).toBe(200);
+    expect(moreSongs.body.items.length).toBeGreaterThan(0);
+    const songIds = new Set(sameArtist.body.related.map((item: { id: string }) => item.id));
+    expect(moreSongs.body.items.every((item: { id: string }) => !songIds.has(item.id))).toBe(true);
+    expect(await request(app).get("/songs/details/s5/related?cursor=nope")).toMatchObject({ status: 400 });
+    expect(await request(app).get("/songs/details/missing-song/related")).toMatchObject({ status: 404 });
 
     const exploreVideos = await request(app).get("/explore/videos");
     expect(exploreVideos.body.items.length).toBeGreaterThan(20);
@@ -108,13 +119,26 @@ describe("catalog", () => {
     const video = await request(app).get("/videos/details/v1");
     expect(video.body.videoId).toBe("Llw9Q6akRo4");
     expect(video.body.channelTitle).toBe("Sơn Tùng M-TP Official");
-    expect(video.body.related.length).toBeGreaterThan(8);
+    expect(video.body.related.length).toBe(16);
+    expect(video.body.relatedNext).toEqual(expect.any(String));
     expect(
       video.body.related.every(
         (item: { id: string; videoId: string }) =>
           item.videoId !== "kJQP7kiw5Fk" && !item.id.startsWith("us") && !item.id.startsWith("kp"),
       ),
     ).toBe(true);
+    const moreVideos = await request(app).get(
+      `/videos/details/v1/related?cursor=${encodeURIComponent(video.body.relatedNext)}&limit=10`,
+    );
+    expect(moreVideos.status).toBe(200);
+    expect(
+      moreVideos.body.items.every(
+        (item: { id: string; videoId: string }) =>
+          item.videoId !== "kJQP7kiw5Fk" && !item.id.startsWith("us") && !item.id.startsWith("kp"),
+      ),
+    ).toBe(true);
+    const videoIds = new Set(video.body.related.map((item: { id: string }) => item.id));
+    expect(moreVideos.body.items.every((item: { id: string }) => !videoIds.has(item.id))).toBe(true);
 
     const westernVideo = await request(app).get("/videos/details/us1");
     expect(westernVideo.body.title).toBe("Anti-Hero");
